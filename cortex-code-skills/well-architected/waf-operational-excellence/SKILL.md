@@ -3,109 +3,125 @@ name: waf-operational-excellence
 description: >
   Run the WAF Operational Excellence pillar assessment.
   Use for monitoring, alerting, incident response, automation, CI/CD,
-  change management, and operational maturity.
+  change management, collaboration, AI/ML lifecycle, and operational maturity.
   Triggers: operational excellence pillar, monitoring, alerting, observability,
-  incident response, automation, CI/CD, DevOps, change management.
+  incident response, automation, CI/CD, DevOps, change management, MLOps.
 parent_skill: waf-orchestrator
 ---
 # WAF Pillar: Operational Excellence
 
+## Principles (from Official WAF)
+1. **Ensure operational readiness & performance** - Define SLOs, test capacity, optimize
+2. **Automate infrastructure & maintenance** - IaC, codified pipelines, built-in automation
+3. **Enhance observability & issue resolution** - Telemetry, logs, traces, rapid diagnosis
+4. **Manage incidents & problems** - AI-driven diagnostics, immutable backups, governance
+5. **Enable collaboration & secure sharing** - Internal data marketplace, governed sharing
+6. **Manage AI/ML software development lifecycle** - MLOps framework, model governance
+7. **Continuously improve** - Proactive optimization, adapt to evolving requirements
+
+## Phase-Based Structure
+Each principle follows: **Prepare → Implement → Operate → Improve**
+
 ## When to Load
 Load this skill after the orchestrator confirms:
+- target account (account_id, deployment, assessment_mode)
 - scope + goals/constraints
 - user selected "Operational Excellence"
 
 ## Inputs (from orchestrator context)
-Use:
-- engagement_scope
-- workload_type
-- regulated_data
-- multi_cloud_or_region
-- priority_goals
-
+Use: account context, engagement_scope, workload_type, regulated_data, priority_goals.
 If any are missing, request them and STOP.
 
 ## Workflow
 
-### Step 1: Current-state discovery (MANDATORY)
-Ask the user:
+### Step 1: Automated Data Collection
+Run queries to gather objective metrics (do NOT ask user about these):
+
+**If assessment_mode = "snowhouse":**
+```sql
+-- Active tasks count and schedule types
+SELECT ENABLED, COUNT(*) as TASK_COUNT
+FROM SNOWHOUSE.PRODUCT.ALL_LIVE_USER_TASKS
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.ALL_LIVE_USER_TASKS)
+GROUP BY 1;
+
+-- Stored procedures count (automation indicator)
+SELECT LIVE_SPROCS
+FROM SNOWHOUSE.PRODUCT.CUSTOMER_SEGMENT_FEATURES
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.CUSTOMER_SEGMENT_FEATURES);
+
+-- Stream count (event-driven automation)
+SELECT COUNT(*) as STREAM_COUNT
+FROM SNOWHOUSE.PRODUCT.ALL_LIVE_STREAMS
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.ALL_LIVE_STREAMS)
+  AND DELETED_ON IS NULL;
+
+-- Dynamic table adoption
+SELECT LIVE_DYNAMIC_TABLES
+FROM SNOWHOUSE.PRODUCT.CUSTOMER_SEGMENT_FEATURES
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.CUSTOMER_SEGMENT_FEATURES);
+```
+
+**If assessment_mode = "account_usage":**
+```sql
+SELECT COUNT(*) as TASK_COUNT FROM SNOWFLAKE.ACCOUNT_USAGE.TASKS WHERE DELETED_ON IS NULL;
+SELECT COUNT(*) as STREAM_COUNT FROM SNOWFLAKE.ACCOUNT_USAGE.STREAMS WHERE DELETED IS NULL;
+SELECT COUNT(*) as PROCEDURE_COUNT FROM SNOWFLAKE.ACCOUNT_USAGE.PROCEDURES WHERE DELETED IS NULL;
+```
+
+Present findings summary to user before proceeding.
+
+### Step 2: Targeted Discovery Questions (MANDATORY)
+Ask ONLY about items NOT available in telemetry:
+
 Answer what you can (unknown is fine):
-	1. Monitoring & observability:
-	• Snowflake monitoring dashboards in place? (Yes/No)
-	• Account usage data analyzed regularly? (Yes/No)
-	• External monitoring integration (SIEM/observability tools)? (Yes/No)
-	2. Alerting & notifications:
-	• Alerts configured for critical events? (Yes/No)
-	• Alert routing/escalation defined? (Yes/No)
-	• Proactive vs reactive alerting balance? (Proactive/Reactive/Mixed)
-	3. Incident response:
-	• Incident response process documented? (Yes/No)
-	• On-call rotation defined? (Yes/No)
-	• Post-incident review process? (Yes/No)
-	4. Automation & CI/CD:
-	• Infrastructure as Code (IaC) for Snowflake? (Yes/No)
-	• CI/CD pipelines for data pipelines? (Yes/No)
-	• Automated testing for data quality? (Yes/No)
+	1. Deployment practices (not in telemetry):
+	• CI/CD pipeline for Snowflake changes? (Yes/No)
+	• Git-based version control for SQL/config? (Yes/No)
+	2. Environment management:
+	• Dev/test/prod separation? (Yes/No)
+	• Clone-based testing environments? (Yes/No)
+	3. Monitoring:
+	• Alerting configured (email, PagerDuty, etc.)? (Yes/No)
+	• Dashboards for operational metrics? (Yes/No)
+	4. Incident management:
+	• Documented runbooks for common issues? (Yes/No)
+	• Incident response process defined? (Yes/No)
 	5. Change management:
 	• Change approval process? (Yes/No)
-	• Environment promotion strategy (dev/test/prod)? (Yes/No)
-	• Rollback procedures documented? (Yes/No)
-	6. Documentation & knowledge:
-	• Runbooks maintained? (Yes/No)
-	• Architecture documentation current? (Yes/No)
-	• Team training/enablement program? (Yes/No)
 
 **STOP** until user responds.
 
-### Step 2: Assess against best-practice themes
-Evaluate and summarize findings in these categories:
-A) Monitoring & Observability
-- Dashboard coverage, account usage analysis, external integrations
-B) Alerting & Notification Strategy
-- Alert configuration, routing, proactive vs reactive balance
-C) Incident Response & Recovery
-- Process maturity, on-call, post-incident reviews
-D) Automation & CI/CD Maturity
-- IaC adoption, pipeline automation, testing automation
-E) Change Management & Governance
-- Approval processes, environment strategy, rollback readiness
-F) Documentation & Knowledge Management
-- Runbook maintenance, architecture docs, team enablement
+### Step 3: Assess against best-practice themes
+Evaluate findings and mark data source:
+- 🔹 **[Automated]** - Task count, stored procedures, streams, dynamic tables
+- 🔸 **[Self-Reported]** - CI/CD, version control, alerting, runbooks, change management
 
-### Step 3: Findings format (R/Y/G)
-For each category, classify:
-- Red: material risk / gap
-- Yellow: improvement area
-- Green: aligned
+Categories:
+A) Operational Readiness - SLOs, capacity planning, warehouse strategy
+B) Monitoring & Observability - Dashboard coverage, telemetry, integrations
+C) Alerting & Incident Response - Alert configuration, process maturity, on-call
+D) Automation & CI/CD - IaC adoption, pipeline automation, testing
+E) Collaboration & Data Sharing - Internal marketplace, governed sharing
+F) AI/ML Lifecycle Management - MLOps framework, model governance (if applicable)
+G) Continuous Improvement - Review cadence, optimization practices
 
-### Step 4: Recommendations (Prioritized)
-Provide:
-- "Now (1-2 weeks)"
-- "Next (30-60 days)"
-- "Later (90+ days)"
+### Step 4: Findings format (R/Y/G)
+For each category, classify: Red (material risk), Yellow (improvement area), Green (aligned).
 
-If a recommendation implies making changes, do NOT apply changes.
-Only propose.
-
-### Step 5: Automation mapping (Optional)
-If the user asks about automation:
-- Identify which checks could be measured regularly (PHC candidates)
-- Identify which controls could be standardized defaults (Blueprint candidates)
+### Step 5: Recommendations (Prioritized)
+Provide: "Now (1-2 weeks)", "Next (30-60 days)", "Later (90+ days)".
+Do NOT apply changes—only propose.
 
 ### Step 6: MANDATORY CHECKPOINT
-Before returning to orchestrator, present:
-- 3–5 key findings
-- Top 5 recommended actions
-- 1–3 automation candidates (if applicable)
-
-Ask:
-Approve these findings for inclusion in the consolidated WAF report? (Yes/No/Edits)
-
+Present: 3–5 key findings, top 5 actions, 1–3 automation opportunities.
+**Note:** Use "Automation Opportunities" for customer output. PHC references are internal-only.
+Ask: Approve these findings for inclusion in the consolidated WAF report? (Yes/No/Edits)
 **STOP** until user responds.
 
-## Stopping Points
-- After Step 1 (discovery)
-- After Step 6 (approval gate)
-
 ## Output
-A structured Operational Excellence pillar assessment with prioritized recommendations and optional automation candidates.
+A structured Operational Excellence pillar assessment with prioritized recommendations.

@@ -3,105 +3,121 @@ name: waf-reliability
 description: >
   Run the WAF Reliability pillar assessment.
   Use for disaster recovery, failover, business continuity, replication,
-  data durability, fault tolerance, and recovery objectives (RTO/RPO).
+  data durability, data quality, fault tolerance, and recovery objectives (RTO/RPO).
   Triggers: reliability pillar, DR review, disaster recovery, failover,
-  replication, business continuity, RTO, RPO, high availability.
+  replication, business continuity, RTO, RPO, high availability, data quality.
 parent_skill: waf-orchestrator
 ---
 # WAF Pillar: Reliability
 
+## Principles (from Official WAF)
+1. **Ensure data is trustworthy and correct** - Data quality and integrity as ultimate measure
+2. **Design systems to anticipate and withstand failure** - High availability, fault tolerance
+3. **Automate recovery and operations** - Reduce human error with automation
+4. **Continuously test and validate recovery procedures** - DR drills and simulations
+5. **Clearly define shared responsibilities** - Document ownership at each layer
+
 ## When to Load
 Load this skill after the orchestrator confirms:
+- target account (account_id, deployment, assessment_mode)
 - scope + goals/constraints
 - user selected "Reliability"
 
 ## Inputs (from orchestrator context)
-Use:
-- engagement_scope
-- workload_type
-- regulated_data
-- multi_cloud_or_region
-- priority_goals
-
+Use: account context, engagement_scope, workload_type, regulated_data, priority_goals.
 If any are missing, request them and STOP.
 
 ## Workflow
 
-### Step 1: Current-state discovery (MANDATORY)
-Ask the user:
+### Step 1: Automated Data Collection
+Run queries to gather objective metrics (do NOT ask user about these):
+
+**If assessment_mode = "snowhouse":**
+```sql
+-- Warehouse configuration
+SELECT WAREHOUSE_SIZE, COUNT(*) as WH_COUNT
+FROM SNOWHOUSE.PRODUCT.ALL_LIVE_WAREHOUSES
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.ALL_LIVE_WAREHOUSES)
+  AND DELETED_ON IS NULL
+GROUP BY 1;
+
+-- Database count and replication status
+SELECT COUNT(*) as DB_COUNT,
+  SUM(CASE WHEN REPLICATION_GROUP IS NOT NULL THEN 1 ELSE 0 END) as REPLICATED_DBS
+FROM SNOWHOUSE.PRODUCT.ALL_LIVE_DATABASES
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.ALL_LIVE_DATABASES)
+  AND DELETED_ON IS NULL;
+
+-- Stream count (CDC reliability)
+SELECT COUNT(*) as STREAM_COUNT
+FROM SNOWHOUSE.PRODUCT.ALL_LIVE_STREAMS
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.ALL_LIVE_STREAMS)
+  AND DELETED_ON IS NULL;
+
+-- Storage metrics
+SELECT DAILY_STORAGE_TB
+FROM SNOWHOUSE.PRODUCT.CUSTOMER_SEGMENT_FEATURES
+WHERE ACCOUNT_ID = :account_id AND DEPLOYMENT = :deployment
+  AND DS = (SELECT MAX(DS) FROM SNOWHOUSE.PRODUCT.CUSTOMER_SEGMENT_FEATURES);
+```
+
+**If assessment_mode = "account_usage":**
+```sql
+SHOW FAILOVER GROUPS;
+SELECT RETENTION_TIME, COUNT(*) FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASES 
+WHERE DELETED IS NULL GROUP BY 1;
+```
+
+Present findings summary to user before proceeding.
+
+### Step 2: Targeted Discovery Questions (MANDATORY)
+Ask ONLY about items NOT available in telemetry:
+
 Answer what you can (unknown is fine):
-	1. Recovery objectives:
-	• Defined RTO (Recovery Time Objective)? (Yes/No/Value)
-	• Defined RPO (Recovery Point Objective)? (Yes/No/Value)
-	2. Replication & failover:
-	• Database replication configured? (Yes/No)
-	• Failover groups configured? (Yes/No)
+	1. Recovery objectives (not in telemetry):
+	• Defined RTO/RPO? (Yes/No/Values if known)
+	2. Failover configuration (limited telemetry):
+	• Failover groups configured and tested? (Yes/No)
 	• Client redirect configured? (Yes/No)
-	3. Data protection:
-	• Time Travel retention policy defined? (Yes/No/Days)
-	• Fail-safe awareness? (Yes/No)
-	• Regular data backups/exports? (Yes/No)
-	4. Multi-region / multi-cloud:
-	• Secondary region configured? (Yes/No)
-	• Cross-cloud replication needed? (Yes/No)
-	5. Testing & runbooks:
+	3. Data protection (not in telemetry):
+	• Time Travel retention > 1 day? (Yes/No/Days)
+	• Immutable snapshots (WORM) for compliance? (Yes/No)
+	4. DR testing (not in telemetry):
 	• DR drills performed regularly? (Yes/No/Frequency)
-	• Documented failover runbooks? (Yes/No)
-	6. Dependencies:
-	• External system dependencies documented? (Yes/No)
-	• Graceful degradation patterns in place? (Yes/No)
+	• Recovery procedures automated? (Yes/No)
+	5. Data quality:
+	• Data validation/quality checks in place? (Yes/No)
 
 **STOP** until user responds.
 
-### Step 2: Assess against best-practice themes
-Evaluate and summarize findings in these categories:
-A) Recovery Objectives & SLAs
-- RTO/RPO alignment with business requirements
-B) Replication & Failover Architecture
-- Database replication, failover groups, client redirect readiness
-C) Data Durability & Protection
-- Time Travel, Fail-safe, backup strategies
-D) Multi-Region / Multi-Cloud Resilience
-- Geographic distribution, cross-cloud considerations
-E) DR Testing & Operational Readiness
-- Drill frequency, runbook documentation, team readiness
-F) Dependency Management
-- External system awareness, graceful degradation
+### Step 3: Assess against best-practice themes
+Evaluate findings and mark data source:
+- 🔹 **[Automated]** - Warehouse count, database count, replication status, streams, storage
+- 🔸 **[Self-Reported]** - RTO/RPO, failover config, Time Travel, DR drills, data quality
 
-### Step 3: Findings format (R/Y/G)
-For each category, classify:
-- Red: material risk / gap
-- Yellow: improvement area
-- Green: aligned
+Categories:
+A) Data Trustworthiness & Quality - Data validation, contracts, integrity checks
+B) Recovery Objectives & SLAs - RTO/RPO alignment with business needs
+C) Replication & Failover Architecture - Failover groups, client redirect
+D) Data Durability & Protection - Time Travel, Fail-safe, WORM/snapshots
+E) DR Testing & Automation - Drill frequency, automated recovery
+F) Shared Responsibility - Documented ownership, RACI clarity
 
-### Step 4: Recommendations (Prioritized)
-Provide:
-- "Now (1-2 weeks)"
-- "Next (30-60 days)"
-- "Later (90+ days)"
+### Step 4: Findings format (R/Y/G)
+For each category, classify: Red (material risk), Yellow (improvement area), Green (aligned).
 
-If a recommendation implies making changes, do NOT apply changes.
-Only propose.
-
-### Step 5: Automation mapping (Optional)
-If the user asks about automation:
-- Identify which checks could be measured regularly (PHC candidates)
-- Identify which controls could be standardized defaults (Blueprint candidates)
+### Step 5: Recommendations (Prioritized)
+Provide: "Now (1-2 weeks)", "Next (30-60 days)", "Later (90+ days)".
+Do NOT apply changes—only propose.
 
 ### Step 6: MANDATORY CHECKPOINT
-Before returning to orchestrator, present:
-- 3–5 key findings
-- Top 5 recommended actions
-- 1–3 automation candidates (if applicable)
-
-Ask:
-Approve these findings for inclusion in the consolidated WAF report? (Yes/No/Edits)
-
+Present: 3–5 key findings, top 5 actions, 1–3 automation opportunities.
+**Note:** Use "Automation Opportunities" for customer output. PHC references are internal-only.
+Ask: Approve these findings for inclusion in the consolidated WAF report? (Yes/No/Edits)
 **STOP** until user responds.
 
-## Stopping Points
-- After Step 1 (discovery)
-- After Step 6 (approval gate)
-
 ## Output
-A structured Reliability pillar assessment with prioritized recommendations and optional automation candidates.
+A structured Reliability pillar assessment with prioritized recommendations.
